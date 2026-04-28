@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"slices"
 	"sort"
@@ -891,8 +892,25 @@ func (p *Provider) getBackendAddresses(namespace string, ref gatev1.BackendRef) 
 	if err != nil {
 		return nil, corev1.ServicePort{}, fmt.Errorf("getting service: %w", err)
 	}
+
 	if service.Spec.Type == corev1.ServiceTypeExternalName {
-		return nil, corev1.ServicePort{}, errors.New("type ExternalName is not supported for Kubernetes Service reference")
+		addresses, err := net.LookupHost(service.Spec.ExternalName)
+		if err != nil {
+			return nil, corev1.ServicePort{}, fmt.Errorf("failed to lookup for IP addresses for the ExternalName %w", err)
+		}
+		backendAddresses := []backendAddress{}
+		svcPort := &corev1.ServicePort{
+			Port:     *ref.Port,
+			Protocol: corev1.ProtocolTCP,
+		}
+		for _, address := range addresses {
+			backendAddresses = append(backendAddresses,
+				backendAddress{
+					IP:   address,
+					Port: svcPort.Port,
+				})
+		}
+		return backendAddresses, *svcPort, nil
 	}
 
 	var svcPort *corev1.ServicePort
